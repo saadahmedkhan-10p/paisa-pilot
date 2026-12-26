@@ -4,8 +4,24 @@ import { StoreData, Transaction } from "./types";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const DATA_FILE = path.join(DATA_DIR, "expenses.json");
+const REDIS_STORE_KEY = "paisapilot:store";
 
 export const CURRENT_STORE_VERSION = 2;
+
+function getRedisConfig(): { url: string; token: string } | null {
+  const url = (
+    process.env.UPSTASH_REDIS_REST_URL ||
+    process.env.KV_REST_API_URL ||
+    ""
+  ).trim().replace(/\/+$/, "");
+  const token = (
+    process.env.UPSTASH_REDIS_REST_TOKEN ||
+    process.env.KV_REST_API_TOKEN ||
+    ""
+  ).trim();
+  if (!url || !token) return null;
+  return { url, token };
+}
 
 export function createDefaultStore(): StoreData {
   return {
@@ -106,6 +122,28 @@ function migrateV1ToV2(rawObj: Record<string, unknown>): StoreData {
 }
 
 export async function readStore(): Promise<StoreData> {
+  const redis = getRedisConfig();
+  if (redis) {
+    const res = await fetch(`${redis.url}/get/${encodeURIComponent(REDIS_STORE_KEY)}`, {
+      headers: { Authorization: `Bearer ${redis.token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      throw new Error(`Cloud storage read failed (HTTP ${res.status})`);
+    }
+    const payload = (await res.json()) as { result?: string | null };
+    if (!payload.result) {
+      return createDefaultStore();
+    }
+    const parsed = JSON.parse(payload.result) as Record<string, unknown>;
+    if (parsed.version === CURRENT_STORE_VERSION && Array.isArray(parsed.transactions)) {
+      return parsed as unknown as StoreData;
+    }
+    const migrated = migrateV1ToV2(parsed);
+    await writeStore(migrated);
+    return migrated;
+  }
+
   try {
     const raw = await fs.readFile(DATA_FILE, "utf-8");
     const parsed = JSON.parse(raw) as Record<string, unknown>;
@@ -141,11 +179,39 @@ export async function readStore(): Promise<StoreData> {
 }
 
 export async function writeStore(data: StoreData): Promise<void> {
+  const redis = getRedisConfig();
+  if (redis) {
+    writeQueue = writeQueue.then(async () => {
+      const res = await fetch(`${redis.url}/set/${encodeURIComponent(REDIS_STORE_KEY)}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${redis.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) {
+        throw new Error(`Cloud storage write failed (HTTP ${res.status})`);
+      }
+    });
+    return writeQueue;
+  }
+
   writeQueue = writeQueue.then(async () => {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    const tmpFile = path.join(DATA_DIR, `expenses.${Date.now()}.tmp.json`);
-    await fs.writeFile(tmpFile, JSON.stringify(data, null, 2), "utf-8");
-    await fs.rename(tmpFile, DATA_FILE);
+    try {
+      await fs.mkdir(DATA_DIR, { recursive: true });
+      const tmpFile = path.join(DATA_DIR, `expenses.${Date.now()}.tmp.json`);
+      await fs.writeFile(tmpFile, JSON.stringify(data, null, 2), "utf-8");
+      await fs.rename(tmpFile, DATA_FILE);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === "EROFS" || code === "EACCES" || code === "EPERM") {
+        throw new Error(
+          "Server filesystem is read-only. Configure UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN (or Vercel KV) for cloud persistence."
+        );
+      }
+      throw err;
+    }
   });
   return writeQueue;
 }

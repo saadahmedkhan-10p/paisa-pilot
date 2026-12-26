@@ -171,9 +171,9 @@ export default function DashboardPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fullResync }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
         if (!res.ok) {
-          setError(data.error || "Sync failed");
+          setError(data?.error || `Sync failed (HTTP ${res.status})`);
         } else {
           await loadData();
         }

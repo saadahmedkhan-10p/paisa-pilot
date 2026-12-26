@@ -3,6 +3,8 @@ import { requireAuth } from "@/lib/auth";
 import { isGmailSyncInProgress, syncGmailExpenses } from "@/lib/gmail-sync";
 import { readStore, writeStore } from "@/lib/storage";
 
+export const maxDuration = 60;
+
 export async function POST(req: NextRequest) {
   const authErr = requireAuth(req);
   if (authErr) return authErr;
@@ -63,7 +65,11 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to sync Gmail";
     store.syncStatus.lastError = message;
-    await writeStore(store);
+    try {
+      await writeStore(store);
+    } catch {
+      // Do not mask the primary sync error if storage itself is unavailable
+    }
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
