@@ -140,6 +140,30 @@ at : Ticket Wala LLP.`;
     ).toBe(true);
   });
 
+  it("extracts Standard Chartered single-line alert with inline Avail Limit", () => {
+    const body = `Dear Client,
+Alerts
+January 01 2027, 08:32 PM
+
+SCBPL: PKR 2,860.05 have been paid at MCDONALDS RESTAURANT G Karachi PAK using MasterCard Platinum 3000 on 01-01-27. Avail Limit PKR301629.04. For assistance call 111-002-002. Happy shopping!
+
+Don't miss out on the latest Standard Chartered promotions & benefits. Visit www.sc.com/pk to find out more!
+
+Thank you
+Standard Chartered Bank (Pakistan) Limited`;
+    const res = extractTransactionFromEmail(
+      "Standard Chartered: Transaction Alert",
+      body,
+      "",
+      "alerts.pk@sc.com"
+    );
+    expect(res).not.toBeNull();
+    expect(res?.amount).toBe(2860.05);
+    expect(res?.currency).toBe("PKR");
+    expect(res?.merchant).toBe("McDonald's");
+    expect(res?.bankName).toBe("Standard Chartered");
+  });
+
   it("does not ignore genuine transaction alerts that fail amount parsing", () => {
     expect(
       isIgnoredStatusNotification(

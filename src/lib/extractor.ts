@@ -142,9 +142,18 @@ function extractAmountAndCurrency(text: string): {
     }
   }
 
-  // 2. Fallback: filter out lines with non-transaction numbers (balances, limits, FDIC disclaimers, etc.)
+  // 2. Fallback: strip inline limit/balance phrases and filter out non-transaction lines
   const filteredLines = text
     .split(/\r?\n/)
+    .map((line) =>
+      line.replace(
+        new RegExp(
+          `\\b(?:avail(?:able)?\\s*limit|credit\\s*limit|card\\s*limit|available\\s*balance|closing\\s*balance|current\\s*balance)\\s*[:\\-]?\\s*(?:${AMOUNT_PATTERN})`,
+          "gi"
+        ),
+        ""
+      )
+    )
     .filter(
       (line) =>
         !/\b(subtotal|tax|discount|avail(?:able)?\s*limit|credit\s*limit|card\s*limit|balance|reference|transaction\s*id|phone|card\s*no|fdic|per\s*depositor|up\s+to\s+\$[\d,]+)\b/i.test(
@@ -204,6 +213,7 @@ function extractMerchant(subject: string, body: string, from: string): {
 
   const bodyPatterns = [
     /(?:spend\s+at|spent\s+at|purchase\s+at|pos\s+purchase\s+at|at)\s*[:\-]\s*([^\n\r.]{2,60})/i,
+    /(?:paid\s+at|charged\s+at|spent\s+at|pos\s+purchase\s+at|online\s+purchase\s+at|purchase\s+at)\s+([A-Za-z0-9 &'-]{2,60}?)(?=\s+(?:using|on|via|for|with|avail(?:able)?\s*limit)\b|[.\n\r]|$)/i,
     /(?:pos\s+purchase\s+at|online\s+purchase\s+at|purchase\s+at)\s+([A-Za-z0-9 &'-]{2,40})/i,
     /merchant(?:\s+name)?\s*[:\-]\s*([^\n\r]{2,60})/i,
     /(?:receiver\s+account\s+title|beneficiary(?:\s+name)?)\s*[:\-\t]+\s*([^\n\r]{2,60})/i,
