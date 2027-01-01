@@ -24,7 +24,11 @@ import { RulesManager } from "@/components/RulesManager";
 import { TopMerchantsCard } from "@/components/TopMerchantsCard";
 import { TransactionDrawer } from "@/components/TransactionDrawer";
 import { TrendChart } from "@/components/TrendChart";
-import { computeMonthlyInsights, getAvailableMonths } from "@/lib/insights";
+import {
+  computeMonthlyInsights,
+  filterTransactionsByMonth,
+  getAvailableMonths,
+} from "@/lib/insights";
 import type { ForecastWindow, RecurringSuggestion, UpcomingSummary } from "@/lib/recurring";
 import type {
   BucketCategory,
@@ -464,7 +468,7 @@ export default function DashboardPage() {
   );
 
   const filteredTransactions = useMemo(() => {
-    return transactions.filter((t) => {
+    return filterTransactionsByMonth(transactions, selectedMonth).filter((t) => {
       if (filterBucket !== "All" && t.primaryCategory !== filterBucket) return false;
       if (filterType !== "All" && t.transactionType !== filterType) return false;
       if (filterReview !== "All" && t.reviewStatus !== filterReview) return false;
@@ -478,7 +482,7 @@ export default function DashboardPage() {
       }
       return true;
     });
-  }, [transactions, filterBucket, filterType, filterReview, searchQuery]);
+  }, [transactions, selectedMonth, filterBucket, filterType, filterReview, searchQuery]);
 
   const uniqueMerchants = useMemo(
     () => Array.from(new Set(transactions.map((t) => t.merchant))).sort(),
@@ -696,6 +700,7 @@ export default function DashboardPage() {
               onChange={(e) => setSelectedMonth(e.target.value)}
               className="bg-white border border-[#e5e8e3] text-[#111814] rounded-lg px-3 py-1.5 text-xs font-medium shadow-sm"
             >
+              <option value="ALL">All Months</option>
               {availableMonths.map((m) => (
                 <option key={m} value={m}>
                   {m}
