@@ -1297,12 +1297,19 @@ export default function DashboardPage() {
                 <TopMerchantsCard
                   currency={cur.currency}
                   merchants={ins.merchants}
+                  transactions={filterTransactionsByMonth(
+                    transactions.filter(
+                      (t) => !t.deletedAt && t.duplicateStatus !== "CONFIRMED_DUPLICATE"
+                    ),
+                    selectedMonth
+                  )}
                   merchantSort={merchantSort}
                   onChangeSort={setMerchantSort}
                   onSelectMerchant={(merchant) => {
                     setSearchQuery(merchant);
                     setActiveTab("activity");
                   }}
+                  onInspectTransaction={setInspectedTx}
                 />
               </section>
             );
