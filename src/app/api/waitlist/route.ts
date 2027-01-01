@@ -65,7 +65,7 @@ async function writeWaitlist(entries: WaitlistEntry[]): Promise<void> {
         Authorization: `Bearer ${redis.token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(JSON.stringify(entries)),
+      body: JSON.stringify(entries),
     });
     if (!res.ok) {
       throw new Error(`Redis waitlist write failed (${res.status})`);
