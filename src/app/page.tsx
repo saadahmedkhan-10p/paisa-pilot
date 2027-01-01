@@ -16,6 +16,7 @@ import { BucketBreakdown } from "@/components/BucketBreakdown";
 import { BudgetManager } from "@/components/BudgetManager";
 import { CommandPalette } from "@/components/CommandPalette";
 import { type DashboardTab } from "@/components/constants";
+import { LandingPage } from "@/components/LandingPage";
 import { PaisaPilotLogo } from "@/components/PaisaPilotLogo";
 import { LockScreen } from "@/components/LockScreen";
 import { RecurringManager } from "@/components/RecurringManager";
@@ -24,6 +25,16 @@ import { RulesManager } from "@/components/RulesManager";
 import { TopMerchantsCard } from "@/components/TopMerchantsCard";
 import { TransactionDrawer } from "@/components/TransactionDrawer";
 import { TrendChart } from "@/components/TrendChart";
+import {
+  DEMO_BUDGETS,
+  DEMO_COMMITMENTS,
+  DEMO_FORECASTS,
+  DEMO_RULES,
+  DEMO_SUGGESTIONS,
+  DEMO_SYNC_STATUS,
+  DEMO_TRANSACTIONS,
+  DEMO_UPCOMING,
+} from "@/lib/demo-data";
 import {
   computeMonthlyInsights,
   filterTransactionsByMonth,
@@ -48,7 +59,10 @@ export default function DashboardPage() {
   const [syncing, setSyncing] = useState(false);
   const [autoSync, setAutoSync] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+  const [showOwnerLogin, setShowOwnerLogin] = useState(false);
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
 
@@ -98,14 +112,46 @@ export default function DashboardPage() {
     subCategory: string;
   } | null>(null);
 
+  const enterDemoMode = useCallback(() => {
+    setError(null);
+    setTransactions(DEMO_TRANSACTIONS);
+    setSyncStatus(DEMO_SYNC_STATUS);
+    setCustomRules(DEMO_RULES);
+    setBudgets(DEMO_BUDGETS);
+    setCommitments(DEMO_COMMITMENTS);
+    setSuggestions(DEMO_SUGGESTIONS);
+    setUpcoming(DEMO_UPCOMING);
+    setForecasts(DEMO_FORECASTS);
+    setSelectedMonth("2027-01");
+    setSelectedCurrency("PKR");
+    setActiveTab("overview");
+    setFilterBucket("All");
+    setFilterType("All");
+    setFilterReview("All");
+    setSearchQuery("");
+    setSelectedIds(new Set());
+    setShowOwnerLogin(false);
+    setLocked(false);
+    setDemoMode(true);
+  }, []);
+
+  const exitDemoMode = useCallback(() => {
+    setDemoMode(false);
+    setLocked(true);
+    setShowOwnerLogin(false);
+    setError(null);
+  }, []);
+
   const loadData = useCallback(async () => {
     try {
       const res = await fetch("/api/expenses");
-      if (res.status === 401) {
+      if (res.status === 401 || res.status === 503) {
         setLocked(true);
+        setAuthChecked(true);
         return;
       }
       setLocked(false);
+      setAuthChecked(true);
       const data = await res.json();
       setTransactions(data.transactions || data.expenses || []);
       setSyncStatus(data.syncStatus || null);
@@ -121,6 +167,7 @@ export default function DashboardPage() {
         setForecasts(recData.forecasts || []);
       }
     } catch {
+      setAuthChecked(true);
       setError("Failed to load transactions.");
     }
   }, []);
@@ -155,17 +202,28 @@ export default function DashboardPage() {
       return;
     }
     setPin("");
+    setShowOwnerLogin(false);
+    setDemoMode(false);
     setLocked(false);
     await loadData();
   };
 
   const handleLock = async () => {
+    if (demoMode) {
+      exitDemoMode();
+      return;
+    }
     await fetch("/api/auth", { method: "DELETE" });
     setLocked(true);
+    setShowOwnerLogin(false);
   };
 
   const handleSync = useCallback(
     async (fullResync = false) => {
+      if (demoMode) {
+        setError("Demo mode uses sample data. Join the waitlist on the home page for your own Gmail sync.");
+        return;
+      }
       if (syncing) return;
       setSyncing(true);
       setError(null);
@@ -187,16 +245,16 @@ export default function DashboardPage() {
         setSyncing(false);
       }
     },
-    [loadData, syncing]
+    [demoMode, loadData, syncing]
   );
 
   useEffect(() => {
-    if (!autoSync) return;
+    if (!autoSync || demoMode || locked) return;
     const interval = setInterval(() => {
       handleSync(false);
     }, 5 * 60 * 1000);
     return () => clearInterval(interval);
-  }, [autoSync, handleSync]);
+  }, [autoSync, demoMode, locked, handleSync]);
 
   const handleUpdate = async (
     tx: Transaction,
@@ -216,6 +274,22 @@ export default function DashboardPage() {
       >
     >
   ) => {
+    if (demoMode) {
+      setTransactions((prev) =>
+        prev.map((item) =>
+          item.id === tx.id ? { ...item, ...updates, updatedAt: new Date().toISOString() } : item
+        )
+      );
+      if (updates.primaryCategory && updates.primaryCategory !== "Uncategorized") {
+        setRulePrompt({
+          merchant: updates.merchant || tx.merchant,
+          bucket: updates.primaryCategory,
+          subCategory: updates.subcategory || tx.subcategory || "General",
+        });
+      }
+      return;
+    }
+
     await fetch("/api/expenses", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -235,6 +309,22 @@ export default function DashboardPage() {
 
   const handleSaveRuleFromPrompt = async () => {
     if (!rulePrompt) return;
+    if (demoMode) {
+      setCustomRules((prev) => [
+        ...prev,
+        {
+          id: `demo-rule-${Date.now()}`,
+          type: "merchant",
+          pattern: rulePrompt.merchant,
+          bucket: rulePrompt.bucket,
+          subCategory: rulePrompt.subCategory,
+          enabled: true,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      setRulePrompt(null);
+      return;
+    }
     await fetch("/api/rules", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -250,6 +340,22 @@ export default function DashboardPage() {
   };
 
   const handleSaveRuleForTx = async (tx: Transaction, bucket: BucketCategory) => {
+    if (demoMode) {
+      setCustomRules((prev) => [
+        ...prev,
+        {
+          id: `demo-rule-${Date.now()}`,
+          type: "merchant",
+          pattern: tx.merchant,
+          bucket,
+          subCategory: tx.subcategory || "General",
+          enabled: true,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      await handleUpdate(tx, { primaryCategory: bucket, reviewStatus: "CONFIRMED" });
+      return;
+    }
     await fetch("/api/rules", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -264,6 +370,12 @@ export default function DashboardPage() {
   };
 
   const handleToggleRule = async (rule: CategoryRule) => {
+    if (demoMode) {
+      setCustomRules((prev) =>
+        prev.map((r) => (r.id === rule.id ? { ...r, enabled: r.enabled === false } : r))
+      );
+      return;
+    }
     await fetch("/api/rules", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -273,6 +385,10 @@ export default function DashboardPage() {
   };
 
   const handleDeleteRule = async (id: string) => {
+    if (demoMode) {
+      setCustomRules((prev) => prev.filter((r) => r.id !== id));
+      return;
+    }
     await fetch(`/api/rules?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     await loadData();
   };
@@ -283,6 +399,23 @@ export default function DashboardPage() {
     limit: number;
     currency: string;
   }) => {
+    if (demoMode) {
+      const now = new Date().toISOString();
+      setBudgets((prev) => [
+        ...prev,
+        {
+          id: `demo-budget-${Date.now()}`,
+          scope: payload.scope,
+          target: payload.target,
+          limit: payload.limit,
+          currency: payload.currency,
+          alertThresholdPct: 80,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ]);
+      return;
+    }
     const res = await fetch("/api/budgets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -300,6 +433,10 @@ export default function DashboardPage() {
     id: string,
     payload: { scope: "overall" | "category" | "subcategory"; target: string; limit: number }
   ) => {
+    if (demoMode) {
+      setBudgets((prev) => prev.map((b) => (b.id === id ? { ...b, ...payload } : b)));
+      return;
+    }
     await fetch("/api/budgets", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -309,11 +446,43 @@ export default function DashboardPage() {
   };
 
   const handleDeleteBudget = async (id: string) => {
+    if (demoMode) {
+      setBudgets((prev) => prev.filter((b) => b.id !== id));
+      return;
+    }
     await fetch(`/api/budgets?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     await loadData();
   };
 
   const handleConfirmSuggestion = async (s: RecurringSuggestion) => {
+    if (demoMode) {
+      const now = new Date().toISOString();
+      setCommitments((prev) => [
+        ...prev,
+        {
+          id: `demo-rec-${Date.now()}`,
+          name: s.name,
+          merchant: s.merchant,
+          amount: s.amount,
+          isVariableAmount: s.isVariableAmount,
+          currency: s.currency,
+          transactionType: s.transactionType,
+          primaryCategory: s.primaryCategory,
+          subcategory: s.subcategory,
+          frequency: s.frequency,
+          nextDueDate: s.nextDueDate,
+          status: "confirmed",
+          source: "detected",
+          confidence: s.confidence,
+          evidence: s.evidence,
+          notes: "",
+          createdAt: now,
+          updatedAt: now,
+        },
+      ]);
+      setSuggestions((prev) => prev.filter((item) => item.key !== s.key));
+      return;
+    }
     await fetch("/api/recurring", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -337,6 +506,10 @@ export default function DashboardPage() {
   };
 
   const handleDismissSuggestion = async (key: string) => {
+    if (demoMode) {
+      setSuggestions((prev) => prev.filter((item) => item.key !== key));
+      return;
+    }
     await fetch("/api/recurring", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -354,6 +527,31 @@ export default function DashboardPage() {
     frequency: RecurrenceFrequency;
     nextDueDate: string;
   }) => {
+    if (demoMode) {
+      const now = new Date().toISOString();
+      setCommitments((prev) => [
+        ...prev,
+        {
+          id: `demo-rec-${Date.now()}`,
+          name: payload.name,
+          merchant: payload.name,
+          amount: payload.amount,
+          isVariableAmount: payload.isVariableAmount,
+          currency: "PKR",
+          transactionType: payload.transactionType,
+          primaryCategory: payload.primaryCategory,
+          subcategory: payload.transactionType === "INCOME" ? "Salary" : "General",
+          frequency: payload.frequency,
+          nextDueDate: payload.nextDueDate,
+          status: "confirmed",
+          source: "manual",
+          notes: "",
+          createdAt: now,
+          updatedAt: now,
+        },
+      ]);
+      return;
+    }
     await fetch("/api/recurring", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -375,6 +573,16 @@ export default function DashboardPage() {
   };
 
   const handleToggleCommitment = async (c: RecurringCommitment) => {
+    if (demoMode) {
+      setCommitments((prev) =>
+        prev.map((item) =>
+          item.id === c.id
+            ? { ...item, status: item.status === "paused" ? "confirmed" : "paused" }
+            : item
+        )
+      );
+      return;
+    }
     await fetch("/api/recurring", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -387,6 +595,10 @@ export default function DashboardPage() {
   };
 
   const handleDeleteCommitment = async (id: string) => {
+    if (demoMode) {
+      setCommitments((prev) => prev.filter((item) => item.id !== id));
+      return;
+    }
     await fetch(`/api/recurring?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     await loadData();
   };
@@ -397,6 +609,38 @@ export default function DashboardPage() {
     const parsedAmount = parseFloat(newAmount);
     if (!newMerchant.trim() || isNaN(parsedAmount) || parsedAmount <= 0) {
       setError("Please enter a valid title and positive amount.");
+      return;
+    }
+    if (demoMode) {
+      const now = new Date().toISOString();
+      setTransactions((prev) => [
+        {
+          id: `demo-manual-${Date.now()}`,
+          messageId: `demo-manual-msg-${Date.now()}`,
+          merchant: newMerchant.trim(),
+          originalMerchant: newMerchant.trim(),
+          description: newNotes.trim() || "Manual demo entry",
+          amount: parsedAmount,
+          currency: newCurrency,
+          transactionDate: new Date(newDate).toISOString(),
+          transactionType: newType,
+          primaryCategory: newCategory,
+          subcategory: newSubcategory.trim() || "General",
+          confidence: 1,
+          reviewStatus: "CONFIRMED",
+          duplicateStatus: "UNIQUE",
+          originalTransactionId: null,
+          notes: newNotes.trim(),
+          source: "MANUAL",
+          categorizedBy: "manual",
+          createdAt: now,
+          updatedAt: now,
+        },
+        ...prev,
+      ]);
+      setNewAmount("");
+      setNewNotes("");
+      setShowAddForm(false);
       return;
     }
     const res = await fetch("/api/expenses", {
@@ -426,6 +670,10 @@ export default function DashboardPage() {
 
   const handleDelete = async (id: string) => {
     const target = transactions.find((t) => t.id === id);
+    if (demoMode) {
+      setTransactions((prev) => prev.filter((t) => t.id !== id));
+      return;
+    }
     await fetch(`/api/expenses?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     if (target) {
       setUndoToast({ id: target.id, merchant: target.merchant });
@@ -447,6 +695,21 @@ export default function DashboardPage() {
 
   const handleBulkAction = async (action: "confirm" | "mark_duplicate") => {
     if (selectedIds.size === 0) return;
+    if (demoMode) {
+      setTransactions((prev) =>
+        prev.map((t) =>
+          selectedIds.has(t.id)
+            ? {
+                ...t,
+                reviewStatus: action === "confirm" ? "CONFIRMED" : "CONFIRMED_DUPLICATE",
+                duplicateStatus: action === "mark_duplicate" ? "CONFIRMED_DUPLICATE" : t.duplicateStatus,
+              }
+            : t
+        )
+      );
+      setSelectedIds(new Set());
+      return;
+    }
     await fetch("/api/expenses", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -543,9 +806,31 @@ export default function DashboardPage() {
     URL.revokeObjectURL(url);
   }, [filteredTransactions, selectedMonth]);
 
-  if (locked) {
+  if (!authChecked && !demoMode) {
     return (
-      <LockScreen pin={pin} pinError={pinError} onPinChange={setPin} onUnlock={handleUnlock} />
+      <main className="min-h-screen flex items-center justify-center bg-[#f6f7f4] text-xs text-zinc-500">
+        Loading PaisaPilot...
+      </main>
+    );
+  }
+
+  if (locked && !demoMode) {
+    if (showOwnerLogin) {
+      return (
+        <LockScreen
+          pin={pin}
+          pinError={pinError}
+          onPinChange={setPin}
+          onUnlock={handleUnlock}
+          onBack={() => setShowOwnerLogin(false)}
+        />
+      );
+    }
+    return (
+      <LandingPage
+        onStartDemo={enterDemoMode}
+        onOpenOwnerLogin={() => setShowOwnerLogin(true)}
+      />
     );
   }
 
@@ -559,6 +844,34 @@ export default function DashboardPage() {
 
   return (
     <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+      {demoMode && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#12372A] text-white px-4 py-2.5 text-xs shadow-sm">
+          <span>
+            <strong>Interactive Demo Mode</strong> — Explore sample nested-email transactions,
+            PKR/USD switching, and the What-If simulator.
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                exitDemoMode();
+                setShowOwnerLogin(true);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-medium transition"
+            >
+              Owner Login
+            </button>
+            <button
+              type="button"
+              onClick={exitDemoMode}
+              className="px-2.5 py-1 rounded-lg bg-white text-[#12372A] font-semibold hover:bg-emerald-50 transition"
+            >
+              Exit Demo
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[#e5e8e3] pb-5">
         <div>

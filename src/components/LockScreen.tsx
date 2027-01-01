@@ -8,9 +8,10 @@ interface LockScreenProps {
   pinError: string | null;
   onPinChange: (val: string) => void;
   onUnlock: (e: React.FormEvent) => Promise<void>;
+  onBack?: () => void;
 }
 
-export function LockScreen({ pin, pinError, onPinChange, onUnlock }: LockScreenProps) {
+export function LockScreen({ pin, pinError, onPinChange, onUnlock, onBack }: LockScreenProps) {
   return (
     <main className="min-h-screen flex items-center justify-center px-4 bg-[#f6f7f4]">
       <form
@@ -38,10 +39,19 @@ export function LockScreen({ pin, pinError, onPinChange, onUnlock }: LockScreenP
         {pinError && <p className="text-xs text-red-600 font-medium">{pinError}</p>}
         <button
           type="submit"
-          className="w-full bg-[#12372A] hover:bg-emerald-900 text-white text-sm font-medium py-2 rounded-lg transition"
+          className="w-full min-h-[44px] bg-[#12372A] hover:bg-emerald-900 text-white text-sm font-medium py-2 rounded-lg transition"
         >
           Unlock
         </button>
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="w-full text-xs text-zinc-500 hover:text-[#111814] py-1 transition"
+          >
+            ← Back to PaisaPilot
+          </button>
+        )}
       </form>
     </main>
   );

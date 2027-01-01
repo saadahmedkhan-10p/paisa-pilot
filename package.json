@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "imapflow": "^1.0.171",
     "lucide-react": "^0.468.0",
     "mailparser": "^3.7.1",
