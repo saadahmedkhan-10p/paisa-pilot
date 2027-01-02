@@ -164,6 +164,24 @@ Standard Chartered Bank (Pakistan) Limited`;
     expect(res?.bankName).toBe("Standard Chartered");
   });
 
+  it("extracts Standard Chartered Raast reversal even with newsletter footer words", () => {
+    const body = `Dear SAAD AHMED KHAN, your recent transaction of PKR 250.00 made through SC Raast Online Banking has been reversed. For details, call 111002002.
+
+Unsubscribe from alerts`;
+    const res = extractTransactionFromEmail(
+      "Standard Chartered: Alert",
+      body,
+      "",
+      "alerts.pk@sc.com"
+    );
+    expect(res).not.toBeNull();
+    expect(res?.amount).toBe(250);
+    expect(res?.currency).toBe("PKR");
+    expect(res?.merchant).toBe("SC Raast");
+    expect(res?.description).toContain("SC Raast Online Banking");
+    expect(res?.description).toContain("Reversal");
+  });
+
   it("does not ignore genuine transaction alerts that fail amount parsing", () => {
     expect(
       isIgnoredStatusNotification(

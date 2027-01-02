@@ -219,6 +219,7 @@ function extractMerchant(subject: string, body: string, from: string): {
     /(?:receiver\s+account\s+title|beneficiary(?:\s+name)?)\s*[:\-\t]+\s*([^\n\r]{2,60})/i,
     /order\s+summary[\s\S]{0,60}?\bat\s+([A-Za-z0-9 &'-]{2,40})/i,
     /\bto\s+(\*{2,}\d{2,6})\b/i,
+    /(?:made\s+through|through)\s+(SC\s+Raast)(?:\s+Online\s+Banking)?/i,
   ];
 
   for (const pattern of bodyPatterns) {
@@ -314,14 +315,18 @@ export function extractTransactionFromEmail(
   const hasSignal = EXPENSE_SIGNALS.some((kw) => lower.includes(kw));
   if (!hasSignal) return null;
 
-  // Skip marketing/newsletter emails unless the subject itself has a strong transaction signal
+  // Skip marketing/newsletter emails unless the subject or body clearly indicates a transaction/reversal
   const isNewsletter =
     /\b(unsubscribe|newsletter|min\s+read|view\s+in\s+browser)\b/i.test(lower);
   const subjectHasTxSignal =
-    /\b(receipt|invoice|transaction|payment|debited|credited|charged|order\s+#)\b/i.test(
+    /\b(receipt|invoice|transaction|payment|debited|credited|charged|order\s+#|revers(?:ed|al)|refund(?:ed)?|raast)\b/i.test(
       subject
     );
-  if (isNewsletter && !subjectHasTxSignal) return null;
+  const bodyHasStrongBankTxSignal =
+    /\b(has\s+been\s+reversed|has\s+been\s+refunded|have\s+been\s+paid|has\s+been\s+completed|debited\s+from|credited\s+to|sc\s+raast\s+online\s+banking)\b/i.test(
+      lower
+    );
+  if (isNewsletter && !subjectHasTxSignal && !bodyHasStrongBankTxSignal) return null;
 
   const amountInfo = extractAmountAndCurrency(combined);
   if (!amountInfo) return null;
@@ -333,10 +338,19 @@ export function extractTransactionFromEmail(
   const accountIdentifier = extractAccountIdentifier(combined);
 
   const isRaastTransfer = /\bsc\s+raast\s+online\s+banking\b|\braast\b/i.test(combined);
-  const description =
-    isRaastTransfer && !/raast/i.test(subject)
-      ? `${subject} | SC Raast Online Banking`.slice(0, 140)
-      : subject.slice(0, 140) || `${merchantInfo.merchant} transaction`;
+  const isReversal = /\b(?:reversed|reversal)\b/i.test(combined);
+  const isRefund = /\b(?:refunded|refund)\b/i.test(combined);
+
+  const descParts: string[] = [subject || `${merchantInfo.merchant} transaction`];
+  if (isRaastTransfer && !/raast/i.test(subject)) {
+    descParts.push("SC Raast Online Banking");
+  }
+  if (isReversal && !/revers/i.test(subject)) {
+    descParts.push("Reversal");
+  } else if (isRefund && !/refund/i.test(subject)) {
+    descParts.push("Refund");
+  }
+  const description = descParts.join(" | ").slice(0, 140);
 
   return {
     amount: amountInfo.amount,
